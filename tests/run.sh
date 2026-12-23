@@ -6,6 +6,8 @@ hook=$(cd "$(dirname "$0")/.." && pwd)/hooks/post-command
 work=$(mktemp -d)
 address=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
 
+refused() { if "$@"; then echo "this had to fail: $*" >&2; exit 1; fi; }
+
 mkdir -p "$work/home/public_html" "$work/site/dist/assets" "$work/bin"
 echo old > "$work/home/public_html/index.html"
 echo photo > "$work/home/public_html/photo.jpg"
@@ -31,16 +33,16 @@ BUILDKITE_COMMAND_EXIT_STATUS=1 CPANEL_TOKEN=TESTTOKEN "$hook"
 test "$(cat "$work/home/public_html/index.html")" = old
 
 echo '=== no token'
-! CPANEL_TOKEN='' "$hook" 2> "$work/said"
+refused env CPANEL_TOKEN='' "$hook" 2> "$work/said"
 grep -q 'set CPANEL_TOKEN on the agent' "$work/said"
 
 echo '=== a wrong token fails the step'
-! CPANEL_TOKEN=WRONG "$hook"
+refused env CPANEL_TOKEN=WRONG "$hook"
 test "$(cat "$work/home/public_html/index.html")" = old
 
 echo '=== a deploy'
 BUILDKITE_COMMAND_EXIT_STATUS=0 CPANEL_TOKEN=TESTTOKEN "$hook" | tee "$work/said"
-! grep -q TESTTOKEN "$work/said"
+refused grep -q TESTTOKEN "$work/said"
 cd "$work/home/public_html"
 test "$(cat index.html)" = new
 test "$(cat assets/app.js)" = app
@@ -49,6 +51,7 @@ test ! -e assets/app.js.map
 test ! -e draft.html
 
 echo '=== the token as a Buildkite secret, to another folder'
+# shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\n[[ "$*" == "secret get cpanel-token" ]] && echo TESTTOKEN\n' > "$work/bin/buildkite-agent"
 chmod +x "$work/bin/buildkite-agent"
 cd "$work/site"

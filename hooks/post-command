@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Deploys what the command built. A failed deploy fails the step.
+set -euo pipefail
+
+setting() {
+  local name="BUILDKITE_PLUGIN_CPANEL_DEPLOY_$1"
+  printf '%s' "${!name:-${2:-}}"
+}
+
+stop() { printf '^^^ +++\ncPanel Deploy: %s\n' "$*" >&2; exit 1; }
+
+if [[ "${BUILDKITE_COMMAND_EXIT_STATUS:-0}" != 0 ]]; then
+  echo 'cPanel Deploy: the command failed, so nothing was deployed'
+  exit 0
+fi
+
+secret=$(setting TOKEN_SECRET)
+if [[ -n "$secret" ]]; then
+  CPANEL_TOKEN=$(buildkite-agent secret get "$secret") || stop "the secret $secret could not be read"
+else
+  name=$(setting TOKEN_ENV CPANEL_TOKEN)
+  CPANEL_TOKEN=${!name:-}
+  [[ -n "$CPANEL_TOKEN" ]] || stop "no API token: set $name on the agent, or name a Buildkite secret in token-secret"
+fi
+
+CPANEL_EXCLUDE=$(setting EXCLUDE)
+for ((n = 0; ; n++)); do
+  one=$(setting "EXCLUDE_$n")
+  [[ -n "$one" ]] || break
+  CPANEL_EXCLUDE+=$'\n'"$one"
+done
+CPANEL_HOST=$(setting HOST)
+CPANEL_USERNAME=$(setting USERNAME)
+CPANEL_SOURCE=$(setting SOURCE .)
+CPANEL_TARGET=$(setting TARGET public_html)
+[[ -n "$CPANEL_HOST" && -n "$CPANEL_USERNAME" ]] || stop 'host and username are both needed'
+export CPANEL_HOST CPANEL_USERNAME CPANEL_TOKEN CPANEL_SOURCE CPANEL_TARGET CPANEL_EXCLUDE
+
+echo "--- :rocket: Deploying $CPANEL_SOURCE to $CPANEL_TARGET on $CPANEL_HOST"
+# the settings go in by name, so the token is in neither the command line nor the log
+docker run --rm -v "$PWD:/work:ro" -w /work \
+  -e CPANEL_HOST -e CPANEL_USERNAME -e CPANEL_TOKEN -e CPANEL_SOURCE -e CPANEL_TARGET -e CPANEL_EXCLUDE \
+  "$(setting IMAGE ghcr.io/arabyhost/cpanel-deploy:1)"

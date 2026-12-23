@@ -1,0 +1,30 @@
+name: cPanel Deploy
+description: Deploy a built site to any cPanel hosting account after your command, with an API token. No SSH, no FTP, nothing to install on the server.
+author: https://github.com/arabyhost
+requirements:
+  - bash
+  - docker
+configuration:
+  properties:
+    host:
+      type: string
+    username:
+      type: string
+    source:
+      type: string
+    target:
+      type: string
+    exclude:
+      type: [string, array]
+      items:
+        type: string
+    token-env:
+      type: string
+    token-secret:
+      type: string
+    image:
+      type: string
+  required:
+    - host
+    - username
+  additionalProperties: false
